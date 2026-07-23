@@ -1,0 +1,66 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: finflow_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: finflow_user
+      POSTGRES_PASSWORD: finflow_pass
+      POSTGRES_DB: finflow
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./bd/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finflow_user -d finflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  backend:
+    build: ./back
+    container_name: finflow_backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: finflow_user
+      DB_PASSWORD: finflow_pass
+      DB_NAME: finflow
+      PORT: 4000
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backups:/backups
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build: ./front
+    container_name: finflow_frontend
+    restart: unless-stopped
+
+  gateway:
+    build: ./gateway
+    container_name: finflow_gateway
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+
+volumes:
+  db_data:
